@@ -20,6 +20,8 @@ Installs on an iPhone from Safari, works offline, no server, no account.
 - **Statistics:** spending this month and in total, litres, average price per litre, cost per kilometre.
 - **Consumption** calculated from litres and distance, shown next to the car's on-board computer value.
 - **Excel export** with one sheet per car — doubles as a backup.
+- **Four languages** — Czech, English, Russian, Ukrainian — switched with the 🌐 button. Existing users keep Czech,
+  new users get their phone's language.
 - **Private by design:** data stays in the browser's `localStorage` on the phone.
 
 ## Tech stack

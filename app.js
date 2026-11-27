@@ -1,6 +1,7 @@
 // app.js — rozhraní. Data se ukládají jen v telefonu (localStorage).
 import * as C from './calc.js';
 import { buildWorkbook } from './excel.js';
+import { T, LANGS, LOCALES, LANG_KEY, initialLang, carLabel } from './i18n.js';
 
 const KEY = 'tankovani.v1';
 const $ = (s) => document.querySelector(s);
@@ -8,17 +9,32 @@ const main = $('#main');
 const overlay = $('#overlay');
 const sheet = $('#sheet');
 
+// ---------- jazyk ----------
+// Kdo aplikaci už používal (má uložená data), zůstává u češtiny.
+let lang = initialLang(localStorage.getItem(LANG_KEY), !!localStorage.getItem(KEY), navigator.language);
+localStorage.setItem(LANG_KEY, lang);
+let L = T[lang];
+let nf0, nf1, nf2;
+function applyLang() {
+  L = T[lang];
+  const loc = LOCALES[lang];
+  nf0 = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
+  nf1 = new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  nf2 = new Intl.NumberFormat(loc, { maximumFractionDigits: 2 });
+  document.documentElement.lang = lang;
+  document.title = L.app;
+  $('#switch').textContent = L.switchCar;
+  $('#lang').textContent = '🌐 ' + lang.toUpperCase();
+  $('#lang').setAttribute('aria-label', L.lang);
+}
+
 // ---------- data ----------
-const DEFAULT_CARS = [
-  { id: 'a', name: 'Auto 1', odo: null },
-  { id: 'b', name: 'Auto 2', odo: null },
-];
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && Array.isArray(s.cars) && s.cars.length) return { cars: s.cars, fuels: s.fuels || [] };
   } catch { /* poškozená data — začneme znovu */ }
-  return { cars: DEFAULT_CARS.map((c) => ({ ...c })), fuels: [] };
+  return { cars: [{ id: 'a', name: '', odo: null }, { id: 'b', name: '', odo: null }], fuels: [] };
 }
 let state = load();
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
@@ -28,16 +44,12 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 // Vybrané auto platí jen do zavření aplikace — při každém spuštění se vybírá znovu.
 let carId = null;
 const car = () => state.cars.find((c) => c.id === carId);
+const nameOf = (c) => carLabel(c.name, state.cars.indexOf(c), lang);
 
 // ---------- formát ----------
-const nf0 = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf2 = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 });
 const kc = (n) => (n == null || !isFinite(n) ? '—' : nf0.format(Math.round(n)) + ' Kč');
-const km = (n) => (n == null || !isFinite(n) ? '—' : nf0.format(Math.round(n)) + ' km');
-const l100 = (n) => (n == null || !isFinite(n) || n <= 0 ? '—' : nf1.format(n) + ' l/100 km');
-const MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen',
-  'září', 'říjen', 'listopad', 'prosinec'];
+const km = (n) => (n == null || !isFinite(n) ? '—' : nf0.format(Math.round(n)) + ' ' + L.km);
+const l100 = (n) => (n == null || !isFinite(n) || n <= 0 ? '—' : nf1.format(n) + ' ' + L.l100);
 function dmy(iso) {
   const [y, m, d] = iso.split('-');
   return `${d}.${m}.${y}`;
@@ -50,7 +62,7 @@ function parseNum(s) {
   const n = Number(t);
   return isFinite(n) ? n : NaN;
 }
-const showNum = (n) => (n == null || n === 0 ? '' : String(n).replace('.', ','));
+const showNum = (n) => (n == null || n === 0 ? '' : String(n).replace('.', lang === 'en' ? '.' : ','));
 
 let toastTimer;
 function toast(msg) {
@@ -65,7 +77,7 @@ function toast(msg) {
 function render() {
   const c = car();
   $('#switch').hidden = !c;
-  $('#title').textContent = c ? c.name : 'Tankování';
+  $('#title').textContent = c ? nameOf(c) : L.app;
   main.innerHTML = c ? carView(c) : pickerView();
 }
 
@@ -75,13 +87,13 @@ function pickerView() {
     const odo = C.odometer(c.odo, list);
     const last = list[list.length - 1];
     return `<button class="car-btn" data-car="${esc(c.id)}">
-      <div class="name">🚗 ${esc(c.name)}</div>
-      <div class="meta">${odo ? 'Tachometr: ' + km(odo.current) : 'Tachometr nezadán'}${last ? ' · naposledy ' + dmy(last.date) : ''}</div>
+      <div class="name">🚗 ${esc(nameOf(c))}</div>
+      <div class="meta">${odo ? L.odometer + ': ' + km(odo.current) : L.odoNotSet}${last ? ' · ' + L.last + ' ' + dmy(last.date) : ''}</div>
     </button>`;
   }).join('');
-  return `<p class="muted" style="margin:0 0 12px">Na které auto teď zapisuješ?</p>
+  return `<p class="muted" style="margin:0 0 12px">${L.pickQ}</p>
     <div class="cars">${cards}</div>
-    <button class="linkbtn" data-act="rename">✏️ Přejmenovat auta</button>`;
+    <button class="linkbtn" data-act="rename">${L.rename}</button>`;
 }
 
 function carView(c) {
@@ -91,44 +103,44 @@ function carView(c) {
   const month = C.todayISO().slice(0, 7);
   const m = C.stats(list, month);
   const odoCard = odo
-    ? `<section class="card"><h2>Tachometr <button type="button" class="btn" style="padding:6px 12px;font-size:14px" data-act="odo">Změnit</button></h2>
+    ? `<section class="card"><h2>${L.odometer} <button type="button" class="btn" style="padding:6px 12px;font-size:14px" data-act="odo">${L.change}</button></h2>
         <div class="big">${km(odo.current)}</div>
-        <div class="big-label" style="margin-bottom:0">zadáno ${km(odo.start)} (${dmy(odo.date)}), pak se přičítají km z každého tankování</div></section>`
-    : `<section class="card"><h2>Tachometr</h2>
-        <p class="muted small" style="margin:0 0 10px">Zadej, kolik teď ukazuje tachometr. Po každém tankování se přičtou ujeté km.</p>
-        <button class="btn wide" data-act="odo">Zadat tachometr</button></section>`;
+        <div class="big-label" style="margin-bottom:0">${L.odoNote(km(odo.start), dmy(odo.date))}</div></section>`
+    : `<section class="card"><h2>${L.odometer}</h2>
+        <p class="muted small" style="margin:0 0 10px">${L.odoPrompt}</p>
+        <button class="btn wide" data-act="odo">${L.odoEnter}</button></section>`;
   const items = [...list].reverse().map((f) => {
     const p = C.pricePerL(f);
     const my = C.myCons(f);
     return `<button class="item" data-edit="${esc(f.id)}">
       <span class="t">${dmy(f.date)}${f.place ? ' · ' + esc(f.place) : ''}</span><span class="r">${kc(f.total)}</span>
-      <span class="s">${f.liters ? nf2.format(f.liters) + ' l' : '—'}${p ? ' · ' + nf2.format(p) + ' Kč/l' : ''}${f.kmSince ? ' · ' + km(f.kmSince) : ''}</span>
-      <span class="s r">${f.cons ? 'auto ' + nf1.format(f.cons) : ''}${my ? ' · výpočet ' + nf1.format(my) : ''}</span>
-      ${odo && odo.at[f.id] != null ? `<span class="s" style="grid-column:1/-1">tachometr po tankování: ${km(odo.at[f.id])}</span>` : ''}
+      <span class="s">${f.liters ? nf2.format(f.liters) + ' ' + L.l : '—'}${p ? ' · ' + nf2.format(p) + ' Kč/' + L.l : ''}${f.kmSince ? ' · ' + km(f.kmSince) : ''}</span>
+      <span class="s r">${f.cons ? L.carShort + ' ' + nf1.format(f.cons) : ''}${my ? ' · ' + L.calcShort + ' ' + nf1.format(my) : ''}</span>
+      ${odo && odo.at[f.id] != null ? `<span class="s" style="grid-column:1/-1">${L.odoAfter} ${km(odo.at[f.id])}</span>` : ''}
     </button>`;
   }).join('');
   const [, mm] = month.split('-');
   return `
-    <div class="actions" style="grid-template-columns:1fr"><button class="btn primary big" data-act="add">⛽ Nové tankování</button></div>
+    <div class="actions" style="grid-template-columns:1fr"><button class="btn primary big" data-act="add">${L.newFill}</button></div>
     ${odoCard}
-    <section class="card"><h2>Tento měsíc <span class="muted">${MONTHS[Number(mm) - 1]}</span></h2>
+    <section class="card"><h2>${L.thisMonth} <span class="muted">${L.months[Number(mm) - 1]}</span></h2>
       <div class="rows">
-        <div class="row"><span>Zaplaceno</span><span>${kc(m.spent)}</span></div>
-        <div class="row"><span>Natankováno</span><span>${nf1.format(m.liters)} l · ${m.count}×</span></div>
+        <div class="row"><span>${L.paid}</span><span>${kc(m.spent)}</span></div>
+        <div class="row"><span>${L.filled}</span><span>${nf1.format(m.liters)} ${L.l} · ${m.count}×</span></div>
       </div></section>
-    <section class="card"><h2>Celkem</h2>
+    <section class="card"><h2>${L.total}</h2>
       <div class="rows">
-        <div class="row"><span>Zaplaceno</span><span>${kc(all.spent)}</span></div>
-        <div class="row"><span>Natankováno</span><span>${nf1.format(all.liters)} l · ${all.count}×</span></div>
-        <div class="row"><span>Ujeto mezi tankováními</span><span>${km(all.km)}</span></div>
-        <div class="row"><span>Spotřeba (auto)</span><span>${l100(all.carCons)}</span></div>
-        <div class="row"><span>Spotřeba (výpočet)</span><span>${l100(all.myCons)}</span></div>
-        <div class="row"><span>Průměrná cena</span><span>${all.avgPrice ? nf2.format(all.avgPrice) + ' Kč/l' : '—'}</span></div>
-        <div class="row"><span>Benzín na 1 km</span><span>${all.perKm ? nf2.format(all.perKm) + ' Kč' : '—'}</span></div>
+        <div class="row"><span>${L.paid}</span><span>${kc(all.spent)}</span></div>
+        <div class="row"><span>${L.filled}</span><span>${nf1.format(all.liters)} ${L.l} · ${all.count}×</span></div>
+        <div class="row"><span>${L.driven}</span><span>${km(all.km)}</span></div>
+        <div class="row"><span>${L.consCar}</span><span>${l100(all.carCons)}</span></div>
+        <div class="row"><span>${L.consCalc}</span><span>${l100(all.myCons)}</span></div>
+        <div class="row"><span>${L.avgPrice}</span><span>${all.avgPrice ? nf2.format(all.avgPrice) + ' Kč/' + L.l : '—'}</span></div>
+        <div class="row"><span>${L.perKm}</span><span>${all.perKm ? nf2.format(all.perKm) + ' Kč' : '—'}</span></div>
       </div></section>
-    ${list.length ? `<section class="card"><h2>Tankování</h2><div class="list">${items}</div></section>` : ''}
-    <button class="btn wide" data-act="export">📤 Export do Excelu</button>
-    <p class="muted small" style="text-align:center">Data jsou uložená jen v tomto telefonu. Občas udělej export — je to záloha.</p>`;
+    ${list.length ? `<section class="card"><h2>${L.fills}</h2><div class="list">${items}</div></section>` : ''}
+    <button class="btn wide" data-act="export">${L.export}</button>
+    <p class="muted small" style="text-align:center">${L.localNote}</p>`;
 }
 
 // ---------- formuláře ----------
@@ -139,7 +151,7 @@ function field(name, label, value, opts = {}) {
   return `<label class="field" data-f="${name}"><span>${label}</span>
     <input name="${name}" type="${opts.type || 'text'}"${mode}${list}${ph} value="${esc(value ?? '')}" enterkeyhint="next"></label>`;
 }
-const head = (t) => `<h3>${t}<button type="button" class="x" data-close aria-label="Zavřít">×</button></h3>`;
+const head = (t) => `<h3>${t}<button type="button" class="x" data-close aria-label="${L.close}">×</button></h3>`;
 
 function openSheet(html, onSubmit, onInput) {
   sheet.innerHTML = html;
@@ -180,25 +192,25 @@ function fuelForm(fuel) {
   for (const x of state.fuels) if (x.place) counts[x.place] = (counts[x.place] || 0) + 1;
   const places = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
   openSheet(`
-    ${head(fuel ? 'Tankování' : 'Nové tankování')}
-    <div class="muted small" style="margin:-6px 0 10px">🚗 ${esc(c.name)}</div>
-    ${field('date', 'Datum', f.date, { type: 'date' })}
+    ${head(fuel ? L.fillTitle : L.fillNew)}
+    <div class="muted small" style="margin:-6px 0 10px">🚗 ${esc(nameOf(c))}</div>
+    ${field('date', L.date, f.date, { type: 'date' })}
     <div class="grid2">
-      ${field('total', 'Zaplaceno, Kč', showNum(f.total), { mode: 'decimal', ph: '0' })}
-      ${field('liters', 'Litrů', showNum(f.liters), { mode: 'decimal', ph: '0' })}
+      ${field('total', L.paidKc, showNum(f.total), { mode: 'decimal', ph: '0' })}
+      ${field('liters', L.liters, showNum(f.liters), { mode: 'decimal', ph: '0' })}
     </div>
-    ${field('pricePerL', 'Cena za litr, Kč', showNum(f.pricePerL), { mode: 'decimal', ph: 'nepovinné' })}
-    ${field('place', 'Kde', f.place, { list: 'places', ph: 'např. Orlen u domu' })}
+    ${field('pricePerL', L.price, showNum(f.pricePerL), { mode: 'decimal', ph: L.optional })}
+    ${field('place', L.where, f.place, { list: 'places', ph: L.wherePh })}
     <datalist id="places">${places.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
-    <div class="muted small" style="margin:4px 0 8px">Z palubního počítače — od minulého tankování:</div>
+    <div class="muted small" style="margin:4px 0 8px">${L.fromComputer}</div>
     <div class="grid2">
-      ${field('kmSince', 'Ujeto, km', showNum(f.kmSince), { mode: 'decimal', ph: '0' })}
-      ${field('cons', 'Spotřeba, l/100', showNum(f.cons), { mode: 'decimal', ph: 'např. 7,5' })}
+      ${field('kmSince', L.drivenKm, showNum(f.kmSince), { mode: 'decimal', ph: '0' })}
+      ${field('cons', L.consL, showNum(f.cons), { mode: 'decimal', ph: L.consPh })}
     </div>
     <div class="calc" id="calc"></div>
     <div class="sheet-actions${fuel ? '' : ' one'}">
-      ${fuel ? '<button type="button" class="btn danger" data-del>Smazat</button>' : ''}
-      <button type="submit" class="btn primary">Uložit</button>
+      ${fuel ? `<button type="button" class="btn danger" data-del>${L.del}</button>` : ''}
+      <button type="submit" class="btn primary">${L.save}</button>
     </div>`,
   (fd) => {
     const date = fd.get('date');
@@ -213,14 +225,14 @@ function fuelForm(fuel) {
     err = bad('pricePerL', price != null && (isNaN(price) || price < 0)) || err;
     err = bad('kmSince', kmSince != null && (isNaN(kmSince) || kmSince < 0)) || err;
     err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
-    if (err) return toast('Zkontroluj červená pole');
+    if (err) return toast(L.checkRed);
     const rec = { id: fuel ? fuel.id : uid(), car: c.id, date, total, liters: liters || 0,
       pricePerL: price || 0, place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0,
       cons: cons || 0, ts: fuel ? fuel.ts || 0 : Date.now() };
     if (fuel) state.fuels = state.fuels.map((x) => (x.id === fuel.id ? rec : x));
     else state.fuels.push(rec);
     save(); closeSheet(); render();
-    toast(fuel ? 'Změněno' : `Uloženo: ${kc(total)}`);
+    toast(fuel ? L.changed : `${L.saved}: ${kc(total)}`);
   },
   () => {
     // Živý výpočet spotřeby a stavu tachometru
@@ -229,25 +241,25 @@ function fuelForm(fuel) {
     const parts = [];
     if (l > 0 && k > 0) {
       const my = (l / k) * 100;
-      let s = `Výpočet spotřeby: <b>${nf1.format(my)} l/100 km</b>`;
-      if (cc > 0) s += ` (auto ${nf1.format(cc)}, rozdíl ${my - cc >= 0 ? '+' : ''}${nf1.format(my - cc)})`;
+      let s = `${L.calcCons} <b>${nf1.format(my)} ${L.l100}</b>`;
+      if (cc > 0) s += ` (${L.carShort} ${nf1.format(cc)}, ${L.diff} ${my - cc >= 0 ? '+' : ''}${nf1.format(my - cc)})`;
       parts.push(s);
     }
-    if (t > 0 && l > 0) parts.push(`Vychází ${nf2.format(t / l)} Kč/l`);
+    if (t > 0 && l > 0) parts.push(L.perL(nf2.format(t / l)));
     if (c.odo) {
       const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
       const tmp = { id: '_tmp', car: c.id, date, kmSince: k > 0 ? k : 0, ts: fuel ? fuel.ts || 0 : Date.now() };
       const others = C.carFuels(state.fuels, c.id).filter((x) => !fuel || x.id !== fuel.id);
       const o = C.odometer(c.odo, [...others, tmp]);
-      if (o && o.at._tmp != null) parts.push(`Tachometr po tankování: <b>${km(o.at._tmp)}</b>`);
+      if (o && o.at._tmp != null) parts.push(`${L.odoAfter} <b>${km(o.at._tmp)}</b>`);
     }
     sheet.querySelector('#calc').innerHTML = parts.join('<br>');
   });
   const del = sheet.querySelector('[data-del]');
   if (del) del.onclick = () => {
-    if (!confirm(`Smazat tankování ${dmy(fuel.date)}?`)) return;
+    if (!confirm(L.delConfirm(dmy(fuel.date)))) return;
     state.fuels = state.fuels.filter((x) => x.id !== fuel.id);
-    save(); closeSheet(); render(); toast('Smazáno');
+    save(); closeSheet(); render(); toast(L.deleted);
   };
 }
 
@@ -255,30 +267,47 @@ function odoForm() {
   const c = car();
   const cur = C.odometer(c.odo, C.carFuels(state.fuels, c.id));
   openSheet(`
-    ${head('Tachometr')}
-    <p class="muted small" style="margin:0 0 10px">Kolik teď ukazuje tachometr auta „${esc(c.name)}“. Po každém tankování se přičte „ujeto od minulého tankování“.</p>
-    ${field('odo', 'Stav tachometru, km', cur ? String(Math.round(cur.current)) : '', { mode: 'numeric', ph: 'např. 150000' })}
-    <div class="sheet-actions one"><button type="submit" class="btn primary">Uložit</button></div>`,
+    ${head(L.odometer)}
+    <p class="muted small" style="margin:0 0 10px">${esc(L.odoFormNote(nameOf(c)))}</p>
+    ${field('odo', L.odoField, cur ? String(Math.round(cur.current)) : '', { mode: 'numeric', ph: L.odoPh })}
+    <div class="sheet-actions one"><button type="submit" class="btn primary">${L.save}</button></div>`,
   (fd) => {
     const v = parseNum(fd.get('odo'));
-    if (bad('odo', v == null || isNaN(v) || v < 0)) return toast('Zadej číslo');
+    if (bad('odo', v == null || isNaN(v) || v < 0)) return toast(L.enterNumber);
     c.odo = { start: v, date: C.todayISO(), setAt: Date.now() };
     save(); closeSheet(); render();
-    toast(`Tachometr: ${km(v)}`);
+    toast(`${L.odometer}: ${km(v)}`);
   });
 }
 
 function renameForm() {
   openSheet(`
-    ${head('Názvy aut')}
-    ${state.cars.map((c, i) => field('n' + i, 'Auto ' + (i + 1), c.name, { ph: 'např. Škoda Octavia' })).join('')}
-    <div class="sheet-actions one"><button type="submit" class="btn primary">Uložit</button></div>`,
+    ${head(L.carNames)}
+    ${state.cars.map((c, i) => field('n' + i, `${L.car} ${i + 1}`, nameOf(c), { ph: L.carPh })).join('')}
+    <div class="sheet-actions one"><button type="submit" class="btn primary">${L.save}</button></div>`,
   (fd) => {
     state.cars.forEach((c, i) => {
       const n = String(fd.get('n' + i) || '').trim();
-      c.name = n || 'Auto ' + (i + 1);
+      // výchozí název se neukládá, aby se překládal podle jazyka
+      c.name = n === `${L.car} ${i + 1}` ? '' : n;
     });
-    save(); closeSheet(); render(); toast('Uloženo');
+    save(); closeSheet(); render(); toast(L.saved);
+  });
+}
+
+// Výběr jazyka
+function langForm() {
+  openSheet(`
+    ${head('🌐 ' + L.lang)}
+    <div class="stack">
+      ${Object.entries(LANGS).map(([k, v]) => `<button type="button" class="btn wide${k === lang ? ' primary' : ''}" data-lang="${k}">${v}</button>`).join('')}
+    </div>`, () => {});
+  sheet.querySelectorAll('[data-lang]').forEach((b) => {
+    b.onclick = () => {
+      lang = b.dataset.lang;
+      localStorage.setItem(LANG_KEY, lang);
+      applyLang(); closeSheet(); render();
+    };
   });
 }
 
@@ -290,16 +319,17 @@ function loadExcelJS() {
     const s = document.createElement('script');
     s.src = 'vendor/exceljs.min.js';
     s.onload = () => res(window.ExcelJS);
-    s.onerror = () => { excelLoading = null; rej(new Error('Nepodařilo se načíst ExcelJS')); };
+    s.onerror = () => { excelLoading = null; rej(new Error('ExcelJS')); };
     document.head.appendChild(s);
   });
   return excelLoading;
 }
 async function doExport() {
   try {
-    toast('Připravuji soubor…');
+    toast(L.preparing);
     const ExcelJS = await loadExcelJS();
-    const buf = await buildWorkbook(ExcelJS, state).xlsx.writeBuffer();
+    const wb = buildWorkbook(ExcelJS, state, { headers: L.xls, carName: (c) => nameOf(c) });
+    const buf = await wb.xlsx.writeBuffer();
     const file = new File([buf], 'Tankovani.xlsx',
       { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -313,7 +343,7 @@ async function doExport() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (e) {
-    toast('Chyba exportu: ' + e.message);
+    toast(L.exportErr + e.message);
   }
 }
 
@@ -330,7 +360,9 @@ main.addEventListener('click', (e) => {
   else if (act === 'export') doExport();
 });
 $('#switch').addEventListener('click', () => { carId = null; render(); window.scrollTo(0, 0); });
+$('#lang').addEventListener('click', langForm);
 
+applyLang();
 render();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

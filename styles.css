@@ -194,3 +194,7 @@ main {
 .top .btn { padding: 8px 12px; font-size: 14px; }
 main.notabs { padding-bottom: calc(env(safe-area-inset-bottom) + 24px); }
 .linkbtn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 10px; cursor: pointer; width: 100%; }
+/* Tlačítka v záhlaví (jazyk, změna auta) */
+.top-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lang { padding: 8px 10px; font-size: 13px; }

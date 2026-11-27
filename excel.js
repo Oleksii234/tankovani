@@ -17,15 +17,20 @@ function sheetName(name, used) {
 }
 
 // ExcelJS se předává zvenku (v prohlížeči globální, v testech z npm).
-export function buildWorkbook(ExcelJS, state) {
+// opts.headers — nadpisy sloupců v jazyce aplikace, opts.carName(car, i) — zobrazený název auta.
+const CS_HEADERS = ['DATUM', 'LITRY', 'CENA ZA L', 'ZAPLACENO', 'KDE', 'KM OD MINULÉHO', 'SPOTŘEBA (AUTO)',
+  'SPOTŘEBA (VÝPOČET)', 'TACHOMETR'];
+
+export function buildWorkbook(ExcelJS, state, opts = {}) {
+  const headers = opts.headers || CS_HEADERS;
+  const carName = opts.carName || ((c) => c.name);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Tankování';
   const used = new Set();
-  for (const car of state.cars) {
-    const ws = wb.addWorksheet(sheetName(car.name, used));
+  for (const [ci, car] of state.cars.entries()) {
+    const ws = wb.addWorksheet(sheetName(carName(car, ci), used));
     const head = ws.getRow(1);
-    ['DATUM', 'LITRY', 'CENA ZA L', 'ZAPLACENO', 'KDE', 'KM OD MINULÉHO', 'SPOTŘEBA (AUTO)',
-      'SPOTŘEBA (VÝPOČET)', 'TACHOMETR'].forEach((t, i) => { head.getCell(i + 1).value = t; });
+    headers.forEach((t, i) => { head.getCell(i + 1).value = t; });
     head.font = { bold: true };
     const list = carFuels(state.fuels, car.id);
     const odo = odometer(car.odo, list);
