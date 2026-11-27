@@ -1,27 +1,49 @@
-# Tankování — evidence tankování (PWA pro iPhone)
+# Tankování — fuel log for two cars (PWA)
 
-Jednoduchá aplikace pro tankování dvou aut: kolik, za kolik, kde, spotřeba a stav tachometru.
-Data se ukládají jen v telefonu.
+A phone app for logging refuelling of two cars: price, litres, place, distance, consumption and odometer.
+Installs on an iPhone from Safari, works offline, no server, no account.
 
-**Adresa:** https://oleksii234.github.io/tankovani/
+**Live app:** https://oleksii234.github.io/tankovani/
 
-## Instalace na iPhone
+> The interface is in Czech. Installation guide for the user: [README.cs.md](README.cs.md).
 
-1. Otevři adresu **v Safari**.
-2. Sdílet (čtvereček se šipkou) → **Přidat na plochu** → Přidat.
-3. Spouštěj z ikony. Funguje i bez internetu.
+| Choose a car | Car overview |
+|---|---|
+| <img src="docs/cars.png" width="280" alt="Car selection screen"> | <img src="docs/car.png" width="280" alt="Odometer, monthly and total fuel statistics"> |
 
-## Jak se používá
+<sub>Demo data.</sub>
 
-- **Výběr auta:** po spuštění vybereš auto, na které zapisuješ. Tlačítkem „Změnit auto“ přepneš na druhé.
-  Názvy aut se mění přes „Přejmenovat auta“.
-- **Tachometr:** zadáš jednou aktuální stav. Každé tankování pak přičte „ujeto od minulého tankování“.
-- **Tankování:** vyplníš zaplaceno, litry, cenu za litr (nepovinné), kde, km a spotřebu z palubního počítače.
-- **Spotřeba:** vedle spotřeby z auta se ukazuje výpočet (litry ÷ km × 100).
-- **Export do Excelu:** vytvoří soubor s jedním listem pro každé auto. Je to zároveň záloha.
+## Features
 
-## Vývoj
+- **Two cars**, picked on every start so a refuelling never lands on the wrong one; names can be changed.
+- **Odometer:** enter it once, every refuelling adds the distance driven since the previous one.
+- **Statistics:** spending this month and in total, litres, average price per litre, cost per kilometre.
+- **Consumption** calculated from litres and distance, shown next to the car's on-board computer value.
+- **Excel export** with one sheet per car — doubles as a backup.
+- **Private by design:** data stays in the browser's `localStorage` on the phone.
 
-- **Testy:** `node --test tests/calc.test.mjs tests/excel.test.mjs`. Pro test exportu nastav `EXCELJS_DIR` se složkou, kde je nainstalovaný `exceljs`.
-- **Ikony:** `python tools/make_icons.py`.
-- **Po změně souborů** zvyš `CACHE` v `sw.js`.
+## Tech stack
+
+- Vanilla JavaScript (ES modules), HTML, CSS — no framework, no build step
+- Progressive Web App: web manifest + service worker (offline)
+- [ExcelJS](https://github.com/exceljs/exceljs) (bundled in `vendor/`, MIT) for `.xlsx` export
+- Node.js built-in test runner
+- GitHub Pages hosting
+
+## Run locally
+
+```bash
+python -m http.server 8765
+```
+
+Then open http://localhost:8765.
+
+## Tests
+
+```bash
+node --test tests/calc.test.mjs
+```
+
+`tests/excel.test.mjs` additionally needs ExcelJS: install `exceljs` into any folder and set `EXCELJS_DIR` to it.
+
+After changing app files, bump `CACHE` in `sw.js`. Icons are generated with `python tools/make_icons.py`.
