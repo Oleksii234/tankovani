@@ -115,8 +115,8 @@ function carView(c) {
     return `<button class="item" data-edit="${esc(f.id)}">
       <span class="t">${dmy(f.date)}${f.place ? ' · ' + esc(f.place) : ''}</span><span class="r">${kc(f.total)}</span>
       <span class="s">${f.liters ? nf2.format(f.liters) + ' ' + L.l : '—'}${p ? ' · ' + nf2.format(p) + ' Kč/' + L.l : ''}${f.kmSince ? ' · ' + km(f.kmSince) : ''}</span>
-      <span class="s r">${f.cons ? L.carShort + ' ' + nf1.format(f.cons) : ''}${my ? ' · ' + L.calcShort + ' ' + nf1.format(my) : ''}</span>
-      ${odo && odo.at[f.id] != null ? `<span class="s" style="grid-column:1/-1">${L.odoAfter} ${km(odo.at[f.id])}</span>` : ''}
+      <span class="s r">${[f.cons ? L.carShort + ' ' + nf1.format(f.cons) : '', my ? L.calcShort + ' ' + nf1.format(my) : ''].filter(Boolean).join(' · ')}</span>
+      ${odo && odo.at[f.id] != null ? `<span class="s" style="grid-column:1/-1">${L.odoAfter} ${km(odo.at[f.id])} (${f.odoReading ? L.odoDash : L.odoCalc})</span>` : ''}
     </button>`;
   }).join('');
   const [, mm] = month.split('-');
@@ -170,7 +170,13 @@ function closeSheet() {
 }
 overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
 sheet.addEventListener('click', (e) => {
-  if (e.target.closest('[data-close]')) { e.preventDefault(); closeSheet(); }
+  if (e.target.closest('[data-close]')) { e.preventDefault(); closeSheet(); return; }
+  const chip = e.target.closest('[data-place]');
+  if (chip) {
+    const inp = sheet.querySelector('[name=place]');
+    inp.value = chip.dataset.place;
+    sheet.querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === chip));
+  }
 });
 // Enter / „Další“ přejde na další pole, na posledním uloží.
 sheet.addEventListener('keydown', (e) => {
@@ -188,9 +194,7 @@ function bad(name, on) {
 function fuelForm(fuel) {
   const c = car();
   const f = fuel || { date: C.todayISO() };
-  const counts = {};
-  for (const x of state.fuels) if (x.place) counts[x.place] = (counts[x.place] || 0) + 1;
-  const places = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  const places = C.places(state.fuels);
   openSheet(`
     ${head(fuel ? L.fillTitle : L.fillNew)}
     <div class="muted small" style="margin:-6px 0 10px">🚗 ${esc(nameOf(c))}</div>
@@ -202,6 +206,8 @@ function fuelForm(fuel) {
     ${field('pricePerL', L.price, showNum(f.pricePerL), { mode: 'decimal', ph: L.optional })}
     ${field('place', L.where, f.place, { list: 'places', ph: L.wherePh })}
     <datalist id="places">${places.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+    ${placeChips(places)}
+    ${field('odoReading', L.odoNow, showNum(f.odoReading), { mode: 'numeric', ph: L.odoNowPh })}
     <div class="muted small" style="margin:4px 0 8px">${L.fromComputer}</div>
     <div class="grid2">
       ${field('kmSince', L.drivenKm, showNum(f.kmSince), { mode: 'decimal', ph: '0' })}
@@ -217,18 +223,25 @@ function fuelForm(fuel) {
     const total = parseNum(fd.get('total'));
     const liters = parseNum(fd.get('liters'));
     const price = parseNum(fd.get('pricePerL'));
-    const kmSince = parseNum(fd.get('kmSince'));
+    let kmSince = parseNum(fd.get('kmSince'));
     const cons = parseNum(fd.get('cons'));
+    const reading = parseNum(fd.get('odoReading'));
     let err = bad('date', !date);
     err = bad('total', total == null || isNaN(total) || total <= 0) || err;
     err = bad('liters', liters != null && (isNaN(liters) || liters < 0)) || err;
     err = bad('pricePerL', price != null && (isNaN(price) || price < 0)) || err;
     err = bad('kmSince', kmSince != null && (isNaN(kmSince) || kmSince < 0)) || err;
     err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
+    err = bad('odoReading', reading != null && (isNaN(reading) || reading < 0)) || err;
     if (err) return toast(L.checkRed);
+    // Ujeté km nezadány, ale je stav tachometru — spočítáme rozdíl od minulého tankování
+    if (kmSince == null && reading > 0) {
+      const p = prevOdo(c, date, fuel);
+      if (p != null && reading > p) kmSince = reading - p;
+    }
     const rec = { id: fuel ? fuel.id : uid(), car: c.id, date, total, liters: liters || 0,
       pricePerL: price || 0, place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0,
-      cons: cons || 0, ts: fuel ? fuel.ts || 0 : Date.now() };
+      cons: cons || 0, odoReading: reading > 0 ? reading : null, ts: fuel ? fuel.ts || 0 : Date.now() };
     if (fuel) state.fuels = state.fuels.map((x) => (x.id === fuel.id ? rec : x));
     else state.fuels.push(rec);
     save(); closeSheet(); render();
@@ -246,12 +259,17 @@ function fuelForm(fuel) {
       parts.push(s);
     }
     if (t > 0 && l > 0) parts.push(L.perL(nf2.format(t / l)));
-    if (c.odo) {
-      const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
-      const tmp = { id: '_tmp', car: c.id, date, kmSince: k > 0 ? k : 0, ts: fuel ? fuel.ts || 0 : Date.now() };
-      const others = C.carFuels(state.fuels, c.id).filter((x) => !fuel || x.id !== fuel.id);
-      const o = C.odometer(c.odo, [...others, tmp]);
-      if (o && o.at._tmp != null) parts.push(`${L.odoAfter} <b>${km(o.at._tmp)}</b>`);
+    // Tachometr: z palubní desky, nebo výpočet „minulý stav + ujeto“
+    const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
+    const r = g('odoReading');
+    const p = prevOdo(c, date, fuel);
+    if (r > 0 && p != null) {
+      let s = L.byOdo(`<b>${km(r - p)}</b>`);
+      if (k > 0 && Math.abs(r - p - k) >= 1) s += ` (${L.computer} ${km(k)}, ${L.diff} ${km(r - p - k)})`;
+      else if (!(k > 0) && r > p) s += ` — ${L.willUse}`;
+      parts.push(s);
+    } else if (!(r > 0) && p != null) {
+      parts.push(`${L.odoAfter} <b>${km(p + (k > 0 ? k : 0))}</b>`);
     }
     sheet.querySelector('#calc').innerHTML = parts.join('<br>');
   });
@@ -261,6 +279,22 @@ function fuelForm(fuel) {
     state.fuels = state.fuels.filter((x) => x.id !== fuel.id);
     save(); closeSheet(); render(); toast(L.deleted);
   };
+}
+
+// Stav tachometru před tankováním s datem date (bez právě upravovaného tankování).
+function prevOdo(c, date, fuel) {
+  const tmp = { id: '_tmp', car: c.id, date, kmSince: 0, ts: fuel ? fuel.ts || 0 : Date.now() };
+  const others = C.carFuels(state.fuels, c.id).filter((x) => !fuel || x.id !== fuel.id);
+  const o = C.odometer(c.odo, [...others, tmp]);
+  return o && o.prev._tmp != null ? o.prev._tmp : null;
+}
+
+// Tlačítka s dřívějšími místy — klepnutím se místo vyplní.
+function placeChips(places) {
+  if (!places.length) return '';
+  return `<div class="chips" role="group" aria-label="${esc(L.placesPrev)}">
+    ${places.slice(0, 12).map((p) => `<button type="button" class="chip" data-place="${esc(p)}">${esc(p)}</button>`).join('')}
+  </div>`;
 }
 
 function odoForm() {

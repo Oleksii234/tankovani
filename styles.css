@@ -198,3 +198,10 @@ main.notabs { padding-bottom: calc(env(safe-area-inset-bottom) + 24px); }
 .top-btns { display: flex; gap: 6px; flex-shrink: 0; }
 .top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #lang { padding: 8px 10px; font-size: 13px; }
+/* Dřívější místa tankování — klepnutím se vyplní */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.chip {
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  border-radius: 999px; padding: 8px 12px; font-size: 15px; cursor: pointer; touch-action: manipulation;
+}
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

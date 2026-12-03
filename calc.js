@@ -16,17 +16,45 @@ export function carFuels(fuels, carId) {
 
 // Stav tachometru: odo = { start, date, setAt } — hodnota zadaná ručně.
 // Každé další tankování přičte „najeto od minulého tankování“.
+// Když je u tankování zapsaný stav tachometru z palubní desky (odoReading), platí ten.
 export function odometer(odo, fuels) {
-  if (!odo || !(odo.start >= 0)) return null;
-  const after = (f) => f.date > odo.date || (f.date === odo.date && (f.ts || 0) > (odo.setAt || 0));
-  const list = (fuels || []).filter((f) => f && f.date && after(f)).sort(byDate);
-  let current = odo.start;
+  const all = (fuels || []).filter((f) => f && f.date).sort(byDate);
+  let list, current, start, date;
+  if (odo && odo.start >= 0) {
+    const after = (f) => f.date > odo.date || (f.date === odo.date && (f.ts || 0) > (odo.setAt || 0));
+    list = all.filter(after);
+    current = start = odo.start;
+    date = odo.date;
+  } else {
+    // Tachometr nebyl zadán zvlášť — začneme prvním tankováním se stavem z palubní desky.
+    const i = all.findIndex((f) => f.odoReading > 0);
+    if (i < 0) return null;
+    list = all.slice(i);
+    current = start = all[i].odoReading;
+    date = all[i].date;
+  }
   const at = {};
+  const prev = {};
   for (const f of list) {
-    current += num(f.kmSince);
+    prev[f.id] = current;
+    current = f.odoReading > 0 ? f.odoReading : current + num(f.kmSince);
     at[f.id] = current;
   }
-  return { start: odo.start, date: odo.date, current, at };
+  return { start, date, current, at, prev };
+}
+
+// Místa tankování seřazená podle četnosti (nejčastější první), stejné místo jen jednou.
+export function places(fuels) {
+  const counts = new Map();
+  const names = new Map();
+  for (const f of fuels || []) {
+    const p = String((f && f.place) || '').trim();
+    if (!p) continue;
+    const k = p.toLowerCase();
+    counts.set(k, (counts.get(k) || 0) + 1);
+    if (!names.has(k)) names.set(k, p);
+  }
+  return [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).map((k) => names.get(k));
 }
 
 // Spotřeba podle tankování: litry ÷ km od minulého tankování × 100

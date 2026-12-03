@@ -38,6 +38,29 @@ test('spotřeba a cena za litr jednoho tankování', () => {
   assert.equal(C.myCons({ liters: 40, kmSince: 0 }), null);
 });
 
+test('stav z palubní desky má přednost před výpočtem', () => {
+  const odo = { start: 100000, date: '2026-11-01', setAt: 0 };
+  const list = [
+    { id: 'a', date: '2026-11-05', kmSince: 500 },
+    { id: 'b', date: '2026-11-10', kmSince: 400, odoReading: 100950 },
+    { id: 'c', date: '2026-11-15', kmSince: 300 },
+  ];
+  const o = C.odometer(odo, list);
+  assert.deepEqual(o.at, { a: 100500, b: 100950, c: 101250 });
+  assert.equal(o.prev.b, 100500);
+  const o2 = C.odometer(null, list);
+  assert.equal(o2.start, 100950);
+  assert.deepEqual(o2.at, { b: 100950, c: 101250 });
+});
+
+test('seznam míst: nejčastější první, bez duplicit', () => {
+  const list = [
+    { place: 'Shell' }, { place: 'Orlen Poruba' }, { place: 'orlen poruba' }, { place: ' ' }, { place: 'MOL' }, { place: 'Orlen Poruba ' },
+  ];
+  assert.deepEqual(C.places(list), ['Orlen Poruba', 'Shell', 'MOL']);
+  assert.deepEqual(C.places([]), []);
+});
+
 test('tachometr přičítá km po zadání', () => {
   const odo = { start: 150000, date: '2026-11-02', setAt: 5 };
   const o = C.odometer(odo, C.carFuels(fuels, 'a'));

@@ -1,6 +1,6 @@
 // Service worker: aplikace funguje i bez internetu.
 // Po každé změně souborů zvyš verzi, aby si telefon stáhl novou verzi.
-const CACHE = 'tankovani-v2';
+const CACHE = 'tankovani-v3';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './calc.js', './excel.js', './i18n.js',
   './manifest.webmanifest', './vendor/exceljs.min.js',
